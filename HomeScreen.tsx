@@ -1,54 +1,62 @@
-import React, { useEffect } from 'react';
-import { SafeAreaView, View, Text, Button, ActivityIndicator } from 'react-native';
-import { useGlobal } from './GlobalContext';
+import React, { useEffect, useState } from 'react';
+import { SafeAreaView, View, Text, Button, ActivityIndicator, StyleSheet } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { useGlobal, Session } from './GlobalContext';
+import { RootStackParamList } from './navigationTypes';
 
-// Mock fetch - replace with real API call
-const fetchDailyActivity = async (coupleId: string) => {
-  // return { activityId: 'trivia1', question: 'What is 2+2?', options: ['3', '4', '5'], turn: 'A' };
-  return new Promise(resolve => setTimeout(() => resolve({ activityId: 'trivia1', question: 'What is 2+2?', options: ['3', '4', '5'], turn: 'A' }), 500));
-};
+interface DailyActivity { activityId: string; question: string; options: string[]; turn: 'A' | 'B' }
+const dailyActivity: DailyActivity = { activityId: 'trivia1', question: 'What small thing made us smile this week?', options: ['A shared meal', 'A kind message', 'A silly moment'], turn: 'A' };
 
-export default function HomeScreen({ navigation }) {
-  const { couple, session, setSession } = useGlobal();
-  const [loading, setLoading] = React.useState(true);
-  const [activity, setActivity] = React.useState(null);
+export default function HomeScreen() {
+  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
+  const { couple, addSession, setSession } = useGlobal();
+  const [loading, setLoading] = useState(true);
+  const [activity, setActivity] = useState<DailyActivity | null>(null);
 
   useEffect(() => {
-    if (!couple) return;
-    fetchDailyActivity(couple.coupleId).then((act: any) => {
-      setActivity(act);
-      setSession({ sessionId: Date.now().toString(), activityId: act.activityId, turn: act.turn, data: {} });
-      setLoading(false);
-    });
-  }, [couple]);
+    const timer = setTimeout(() => { setActivity(dailyActivity); setLoading(false); }, 250);
+    return () => clearTimeout(timer);
+  }, []);
 
-  if (!couple) {
-    return (
-      <SafeAreaView style={{ flex:1, alignItems:'center', justifyContent:'center' }}>
-        <Text>No couple data. Please restart onboarding.</Text>
-        <Button title="Restart" onPress={() => navigation.replace('Onboarding')} />
-      </SafeAreaView>
-    );
-  }
+  const answerActivity = (answer: string) => {
+    if (!activity) return;
+    const saved: Session = {
+      sessionId: `${activity.activityId}-${Date.now()}`,
+      activityId: activity.activityId,
+      turn: activity.turn,
+      response: { answer },
+      mediaUrls: [],
+      timestamp: Date.now(),
+    };
+    setSession(saved);
+    addSession(saved);
+    navigation.navigate('Journey');
+  };
 
-  if (loading) {
-    return (
-      <SafeAreaView style={{ flex:1, alignItems:'center', justifyContent:'center' }}>
-        <ActivityIndicator size="large" />
-      </SafeAreaView>
-    );
-  }
+  if (!couple) return <SafeAreaView style={styles.center}><Text>No couple profile is saved yet. Please restart onboarding.</Text><Button title="Restart onboarding" onPress={() => navigation.replace('Onboarding')} /></SafeAreaView>;
+  if (loading || !activity) return <SafeAreaView style={styles.center}><ActivityIndicator size="large" /></SafeAreaView>;
 
   return (
-    <SafeAreaView style={{ flex:1, padding:16 }}>
-      <Text style={{ fontSize:24, marginBottom:12 }}>Today’s Activity</Text>
-      <View style={{ padding:16, borderWidth:1, borderRadius:8, marginBottom:16 }}>
-        <Text style={{ fontSize:18, marginBottom:8 }}>{(activity as any).question}</Text>
-        {(activity as any).options.map((opt: string) => (
-          <Button key={opt} title={opt} onPress={() => navigation.navigate('Activity', { answer: opt })} />
-        ))}
+    <SafeAreaView style={styles.container}>
+      <Text style={styles.title}>Today together</Text>
+      <View style={styles.card}>
+        <Text style={styles.question}>{activity.question}</Text>
+        {activity.options.map((option) => <Button key={option} title={option} onPress={() => answerActivity(option)} />)}
       </View>
-      <Button title="View Journey" onPress={() => navigation.navigate('Journey')} />
+      <View style={styles.actions}>
+        <Button title="Pictionary" onPress={() => navigation.navigate('Pictionary')} />
+        <Button title="Charades" onPress={() => navigation.navigate('Charades')} />
+      </View>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', padding: 16 },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 12 },
+  title: { fontSize: 26, fontWeight: '600', marginBottom: 12 },
+  card: { padding: 16, borderWidth: 1, borderRadius: 12, gap: 8 },
+  question: { fontSize: 19, marginBottom: 8 },
+  actions: { marginTop: 20, gap: 10 },
+});

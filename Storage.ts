@@ -12,11 +12,11 @@ export const removeItem = async (key: string): Promise<void> => {
   await AsyncStorage.removeItem(key);
 };
 
-export const saveJSON = async (key: string, value: any): Promise<void> => {
+export const saveJSON = async (key: string, value: unknown): Promise<void> => {
   await AsyncStorage.setItem(key, JSON.stringify(value));
 };
 
-export const loadJSON = async <T = any>(key: string): Promise<T | null> => {
+export const loadJSON = async <T = unknown>(key: string): Promise<T | null> => {
   const str = await AsyncStorage.getItem(key);
   return str ? (JSON.parse(str) as T) : null;
 };

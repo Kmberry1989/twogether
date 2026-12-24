@@ -251,10 +251,12 @@ const cors = require('cors');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const path = require('path');
+const { randomBytes, scryptSync, timingSafeEqual } = require('crypto');
 const app = express();
 const PORT = process.env.PORT || 4000;
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecretkey';
-const upload = multer({ dest: 'uploads/' });
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET must be set before starting the API.');
+const upload = multer({ dest: 'uploads/', limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 app.use(cors());
 app.use(bodyParser.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -277,15 +279,24 @@ try {
 }
 app.post('/auth/signup', (req, res) => {
 const { email, password, partnerA, partnerB } = req.body;
+if (typeof email !== 'string' || typeof password !== 'string' || password.length < 12 || !partnerA?.name || !partnerB?.name) return res.status(400).json({ error: 'Provide email, a 12-character password, and both partner names.' });
+const normalizedEmail = email.trim().toLowerCase();
+if (Object.values(couples).some(couple => couple.email === normalizedEmail)) return res.status(409).json({ error: 'An account already exists for this email.' });
 const coupleId = \`cpl_\${Date.now()}\`;
-couples[coupleId] = { email, password, partnerA, partnerB };
+const salt = randomBytes(16).toString('hex');
+const passwordHash = scryptSync(password, salt, 64).toString('hex');
+couples[coupleId] = { email: normalizedEmail, passwordHash, salt, partnerA, partnerB };
 const token = jwt.sign({ coupleId }, JWT_SECRET, { expiresIn: '7d' });
 sessions[coupleId] = [];
 res.json({ token, coupleId });
 });
 app.post('/auth/login', (req, res) => {
 const { email, password } = req.body;
-const coupleEntry = Object.entries(couples).find(([_id, c]) => c.email===email && c.password===password);
+const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+const coupleEntry = Object.entries(couples).find(([_id, c]) => {
+ if (c.email !== normalizedEmail || typeof password !== 'string' || typeof c.passwordHash !== 'string') return false;
+ return timingSafeEqual(scryptSync(password, c.salt, 64), Buffer.from(c.passwordHash, 'hex'));
+});
 if (!coupleEntry) return res.status(401).json({ error: 'Invalid credentials' });
 const [coupleId] = coupleEntry;
 const token = jwt.sign({ coupleId }, JWT_SECRET, { expiresIn: '7d' });
@@ -320,7 +331,8 @@ cat > AuthContext.tsx << 'EOF'
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
-const API_URL = 'http://10.0.0.34:4000';
+const API_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || '';
+const getApiUrl = () => { if (!API_URL) throw new Error('Set EXPO_PUBLIC_API_URL to the address of the Twogether API.'); return API_URL; };
 interface PartnerPayload { name: string; avatarUrl?: string }
 interface AuthContextType {
 token: string | null;
@@ -343,7 +355,7 @@ useEffect(() => {
      if (storedToken && storedId) {
        setToken(storedToken);
        setCoupleId(storedId);
-       axios.defaults.baseURL = API_URL;
+       if (API_URL) axios.defaults.baseURL = API_URL;
        axios.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
      }
    } catch (e) {
@@ -355,7 +367,7 @@ useEffect(() => {
  loadAuth();
 }, []);
 const signup = async (email: string, password: string, partnerA: PartnerPayload, partnerB: PartnerPayload) => {
- const resp = await axios.post(`${API_URL}/auth/signup`, { email, password, partnerA, partnerB });
+ const resp = await axios.post(`${getApiUrl()}/auth/signup`, { email, password, partnerA, partnerB });
  const { token: jwt, coupleId: id } = resp.data;
  await AsyncStorage.setItem('token', jwt);
  await AsyncStorage.setItem('coupleId', id);
@@ -365,7 +377,7 @@ const signup = async (email: string, password: string, partnerA: PartnerPayload,
  setCoupleId(id);
 };
 const login = async (email: string, password: string) => {
- const resp = await axios.post(`${API_URL}/auth/login`, { email, password });
+ const resp = await axios.post(`${getApiUrl()}/auth/login`, { email, password });
  const { token: jwt, coupleId: id } = resp.data;
  await AsyncStorage.setItem('token', jwt);
  await AsyncStorage.setItem('coupleId', id);

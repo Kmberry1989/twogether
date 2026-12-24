@@ -5,9 +5,11 @@ import { useNavigation } from '@react-navigation/native';
 import { useAuth } from './AuthContext';
 import { useGlobal } from './GlobalContext';
 import { scheduleDailyReminder } from './NotificationService';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { RootStackParamList } from './navigationTypes';
 
 export default function OnboardingScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const { signup, isLoading } = useAuth();
   const { setCouple } = useGlobal();
 
@@ -15,31 +17,35 @@ export default function OnboardingScreen() {
   const [password, setPassword] = useState('');
   const [partnerAName, setPartnerAName] = useState('');
   const [partnerBName, setPartnerBName] = useState('');
-  const [avatarA, setAvatarA] = useState(null);
-  const [avatarB, setAvatarB] = useState(null);
+  const [avatarA, setAvatarA] = useState<string | null>(null);
+  const [avatarB, setAvatarB] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  async function pickImage(setAvatar) {
+  async function pickImage(setAvatar: (uri: string | null) => void) {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') return;
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.7 });
-    if (!result.cancelled) setAvatar(result.uri);
+    const uri = result.assets?.[0]?.uri;
+    if (!result.canceled && uri) setAvatar(uri);
   }
 
-  const canContinue = email && password && partnerAName && partnerBName;
+  const canContinue = Boolean(email.trim() && password.length >= 12 && partnerAName.trim() && partnerBName.trim());
 
   const handleSignup = async () => {
     if (!canContinue) return;
     setError('');
+    setSubmitting(true);
     try {
-      await signup(email, password, { name: partnerAName, avatarUrl: avatarA }, { name: partnerBName, avatarUrl: avatarB });
-      const { coupleId } = await import('./AuthContext').then(mod => mod.useAuth());
-      setCouple({ partnerA: { name: partnerAName, avatarUri: avatarA }, partnerB: { name: partnerBName, avatarUri: avatarB }, coupleId });
+      const coupleId = await signup(email.trim(), password, { name: partnerAName.trim(), avatarUrl: avatarA ?? undefined }, { name: partnerBName.trim(), avatarUrl: avatarB ?? undefined });
+      setCouple({ partnerA: { name: partnerAName.trim(), avatarUri: avatarA }, partnerB: { name: partnerBName.trim(), avatarUri: avatarB }, coupleId });
       // schedule a daily reminder at 9am local time
       scheduleDailyReminder(9, 0);
-      navigation.replace('Home');
+      navigation.replace('Main');
     } catch (e) {
-      setError('Signup failed');
+      setError(e instanceof Error ? e.message : 'Signup failed. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -50,8 +56,8 @@ export default function OnboardingScreen() {
   return (
     <SafeAreaView style={{ flex:1, padding:16, justifyContent:'center' }}>
       <Text style={{ fontSize:28, textAlign:'center', marginBottom:24 }}>Welcome to Twogether™</Text>
-      <TextInput placeholder="Email" value={email} onChangeText={setEmail} style={{ borderWidth:1, borderRadius:8, padding:8, marginBottom:12 }} />
-      <TextInput placeholder="Password" secureTextEntry value={password} onChangeText={setPassword} style={{ borderWidth:1, borderRadius:8, padding:8, marginBottom:24 }} />
+      <TextInput placeholder="Email" accessibilityLabel="Email" keyboardType="email-address" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} style={{ borderWidth:1, borderRadius:8, padding:8, marginBottom:12 }} />
+      <TextInput placeholder="Password (12 characters minimum)" accessibilityLabel="Password, 12 characters minimum" secureTextEntry autoComplete="new-password" value={password} onChangeText={setPassword} style={{ borderWidth:1, borderRadius:8, padding:8, marginBottom:24 }} />
       <View style={{ marginBottom:16 }}>
         <Text>Partner A Name</Text>
         <TextInput value={partnerAName} onChangeText={setPartnerAName} style={{ borderWidth:1, borderRadius:8, padding:8, marginTop:8 }} />
@@ -67,7 +73,7 @@ export default function OnboardingScreen() {
         </TouchableOpacity>
       </View>
       {error ? <Text style={{ color:'red', marginBottom:12 }}>{error}</Text> : null}
-      <Button title="Create Account" onPress={handleSignup} disabled={!canContinue} />
+      {submitting ? <ActivityIndicator accessibilityLabel="Creating account" size="small" /> : <Button title="Create Account" onPress={handleSignup} disabled={!canContinue} />}
     </SafeAreaView>
   );
 }

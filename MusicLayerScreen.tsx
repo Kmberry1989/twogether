@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { SafeAreaView, View, Text, Button, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { Audio } from 'expo-av';
 import axios from 'axios';
-import { useNavigation } from '@react-navigation/native';
 import { useGlobal } from './GlobalContext';
+import { useNavigation } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { RootStackParamList } from './navigationTypes';
 
 export default function MusicLayerScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const { session, setSession } = useGlobal();
   const [step, setStep] = useState<'recordBase' | 'recordLayer' | 'submit'>('recordBase');
   const [baseRecording, setBaseRecording] = useState<Audio.Recording | null>(null);
@@ -26,7 +28,7 @@ export default function MusicLayerScreen() {
     try {
       await Audio.requestPermissionsAsync();
       await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-      const { recording } = await Audio.Recording.createAsync(Audio.RECORDING_OPTIONS_PRESET_HIGH_QUALITY);
+      const { recording } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
       setBaseRecording(recording);
     } catch {
       Alert.alert('Error', 'Could not start recording.');
@@ -49,7 +51,7 @@ export default function MusicLayerScreen() {
       setSound(s);
       await s.playAsync();
       await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-      const { recording } = await Audio.Recording.createAsync(Audio.RECORDING_OPTIONS_PRESET_HIGH_QUALITY);
+      const { recording } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
       setLayerRecording(recording);
     } catch {
       Alert.alert('Error', 'Could not start layer recording.');
@@ -73,7 +75,7 @@ export default function MusicLayerScreen() {
       const mediaUrls: string[] = [];
       for (const uri of [baseUri, layerUri]) {
         const form = new FormData();
-        form.append('file', { uri, name: uri.split('/').pop(), type: 'audio/m4a' } as any);
+        form.append('file', { uri, name: uri.split('/').pop() ?? 'recording.m4a', type: 'audio/m4a' } as unknown as Blob);
         const resp = await axios.post('/media/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } });
         mediaUrls.push(resp.data.url);
       }
@@ -84,7 +86,7 @@ export default function MusicLayerScreen() {
         mediaUrls,
       });
       const { sessionId, timestamp } = respSession.data;
-      setSession({ sessionId, activityId: session.activityId, turn: session.turn, data: {}, timestamp });
+      setSession({ sessionId, activityId: session.activityId, turn: session.turn, response: {}, mediaUrls, data: {}, timestamp });
       navigation.navigate('Journey');
     } catch {
       Alert.alert('Error', 'Failed to submit your music layers.');

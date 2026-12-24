@@ -8,7 +8,7 @@ export const scheduleDailyReminder = async (hour: number, minute: number) => {
       title: 'Twogether Reminder',
       body: "Don't forget today's activity!",
     },
-    trigger: { hour, minute, repeats: true },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.CALENDAR, hour, minute, repeats: true },
   });
 };
 

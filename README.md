@@ -1,45 +1,29 @@
-# Twogether™ App
+# Twogether App
 
-**Twogether™** helps couples connect through daily interactive activities. Features include:
-- Multimodal activities: Trivia, Pictionary, Charades, Music Duet.
-- Turn-based flow.
-- Keepsake journal with media (images, audio, video).
-- Gamification: Points, streaks, badges.
-- Customizable: Themes, reminders, settings.
+Twogether is a React Native prototype for shared couple activities, drawing and charades prompts, audio duets, rewards, and a relationship journey.
 
-## Setup
+## Local setup
 
-1. Clone repo:
-git clone git@github.com:your-org/twogether-app.git
-cd twogether-app
-2. Frontend:
-npm install
-npm start
-   
-   The app expects an `EXPO_PUBLIC_API_URL` environment variable pointing to your backend.
-   Create a `.env` file with:
+1. Install the root dependencies with `npm install`.
+2. Create `backend/.env` with `JWT_SECRET` set to a random value. Generate one with `openssl rand -hex 32`.
+3. Start the API from `backend` with `npm install && npm run dev`.
+4. In another terminal, start Expo with an address reachable from the phone or simulator:
+
+   ```sh
+   EXPO_PUBLIC_API_URL=http://YOUR_DEVELOPMENT_HOST:4000 npm start
    ```
-   EXPO_PUBLIC_API_URL=http://localhost:4000
-   ```
-   When deployed, set this variable in your Vercel project to the deployed URL.
-3. Backend:
-cd backend
-npm install
-npm run dev
-4. Tests:
+
+Use the computer's LAN address for a physical phone; `localhost` points back to the phone.
+
+## Checks
+
+```sh
+npm run lint
 npm test
-npm run detox:build:ios && npm run detox:test:ios
+```
 
-## Deployment to Vercel
+Detox also needs a configured iOS simulator or Android emulator.
 
-1. Install the Vercel CLI and log in:
-   ```bash
-   npm i -g vercel
-   vercel login
-   ```
-2. Deploy the backend:
-   ```bash
-   vercel --prod
-   ```
-   Vercel reads `vercel.json` and builds the function defined in `api/index.js`.
-   The API will be accessible from the generated Vercel URL.
+## Deployment boundary
+
+Set `JWT_SECRET` in backend/Vercel environment settings and `EXPO_PUBLIC_API_URL` in the Expo build environment. The current API keeps accounts and sessions in process memory and media files in temporary local storage. It is a development prototype; server restarts can lose data. Add a persistent database and object storage before using real couple or media data.

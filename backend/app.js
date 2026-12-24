@@ -4,10 +4,19 @@ const bodyParser = require('body-parser');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const path = require('path');
+const { randomBytes, scryptSync, timingSafeEqual } = require('crypto');
 const app = express();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecretkey';
-const upload = multer({ dest: 'uploads/' });
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET must be set before starting the API.');
+const upload = multer({
+  dest: path.join(__dirname, 'uploads'),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    const allowed = file.mimetype.startsWith('audio/') || file.mimetype.startsWith('image/');
+    callback(allowed ? null : new Error('Only image and audio uploads are supported.'), allowed);
+  },
+});
 
 /**
  * A sample list of words for games like Pictionary or Charades.
@@ -73,8 +82,18 @@ app.get('/word', (req, res) => {
 
 app.post('/auth/signup', (req, res) => {
   const { email, password, partnerA, partnerB } = req.body;
+  if (typeof email !== 'string' || typeof password !== 'string' || !partnerA?.name || !partnerB?.name) {
+    return res.status(400).json({ error: 'Email, password, and both partner names are required.' });
+  }
+  if (password.length < 12) return res.status(400).json({ error: 'Password must be at least 12 characters.' });
+  const normalizedEmail = email.trim().toLowerCase();
+  if (Object.values(couples).some((couple) => couple.email === normalizedEmail)) {
+    return res.status(409).json({ error: 'An account already exists for this email.' });
+  }
   const coupleId = `cpl_${Date.now()}`;
-  couples[coupleId] = { email, password, partnerA, partnerB };
+  const salt = randomBytes(16).toString('hex');
+  const passwordHash = scryptSync(password, salt, 64).toString('hex');
+  couples[coupleId] = { email: normalizedEmail, passwordHash, salt, partnerA, partnerB };
   const token = jwt.sign({ coupleId }, JWT_SECRET, { expiresIn: '7d' });
   sessions[coupleId] = [];
   res.json({ token, coupleId });
@@ -82,7 +101,13 @@ app.post('/auth/signup', (req, res) => {
 
 app.post('/auth/login', (req, res) => {
   const { email, password } = req.body;
-  const entry = Object.entries(couples).find(([_id, c]) => c.email === email && c.password === password);
+  if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'Email and password are required.' });
+  const normalizedEmail = email.trim().toLowerCase();
+  const entry = Object.entries(couples).find(([, couple]) => {
+    if (couple.email !== normalizedEmail || typeof couple.passwordHash !== 'string') return false;
+    const candidate = scryptSync(password, couple.salt, 64);
+    return timingSafeEqual(candidate, Buffer.from(couple.passwordHash, 'hex'));
+  });
   if (!entry) return res.status(401).json({ error: 'Invalid credentials' });
   const [coupleId] = entry;
   const token = jwt.sign({ coupleId }, JWT_SECRET, { expiresIn: '7d' });
